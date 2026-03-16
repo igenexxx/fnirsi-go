@@ -1,0 +1,27 @@
+# Compiled binaries
+*.exe
+*.dll
+*.so
+*.dylib
+fnirsi-logger
+
+# Build output directories
+/dist/
+/build/
+/out/
+
+# Go test and module cache
+*.test
+*.out
+/vendor/
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS artefacts
+Thumbs.db
+.DS_Store

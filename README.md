@@ -1,157 +1,164 @@
 # fnirsi-logger
 
-A minimal Go CLI data logger for FNIRSI USB power meters, reverse-engineered from
-the official `UsbMeter.exe` Windows application (v0.0.7).
+> **Live TUI dashboard + CSV data logger for FNIRSI USB power meters.**  
+> Pure Go — no CGo, no C compiler, no external HID libraries.
 
-Supported devices: **FNIRSI FNB48, FNB48S, FNB58, C1**
+[![Go 1.21+](https://img.shields.io/badge/go-1.21+-00ADD8?logo=go)](https://go.dev/dl/)
+[![Windows](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows)]()
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](#license)
 
-## How it works
+Supported devices: **FNIRSI FNB48 · FNB48S · FNB58 · C1**
 
-The meter streams 64-byte HID packets at 100 samples/second. Each packet contains
-4 back-to-back measurement samples (voltage, current, D+/D-, temperature) plus a
-CRC-8 checksum. This tool opens the HID device, sends the three-packet initialization
-handshake, then reads and decodes the stream indefinitely.
+---
 
-## Output columns
+## Features
 
-Space-separated (default) or CSV (`-csv`):
+- **Full-screen TUI dashboard** (default) — live readings, sparkline charts, min/max/avg stats, energy/capacity totals, session info
+- **CSV / text logger mode** — pipe or redirect to file for offline analysis
+- 100 samples/second; CRC-verified packets
+- Temperature EMA smoothing
+- Terminal-resize aware; no dependencies beyond the Go standard library + `golang.org/x/sys`
+
+---
+
+## Screenshot
 
 ```
-timestamp   sample_i   voltage_V   current_A   dp_V   dn_V   temp_C   power_W   energy_Ws   capacity_As
+⚡ FNIRSI USB Meter  FNIRSI FNB58 (VID=0x2E3C PID=0x5558)  00:01:23  100SPS
+╭─ Live Readings ──────────────────────╮ ╭─ Session Info ────────────────────────╮
+│ Voltage:   0.04362 V                 │ │ Device:   FNIRSI FNB58 …              │
+│ Current:   0.00009 A                 │ │ Uptime:   00:01:23                    │
+│ Power:     0.00000 W                 │ │ Packets:  8374                        │
+│ D+:        1.563   V                 │ │ Energy:   0.000019 Ws (0.0000 mWh)    │
+│ D-:        1.421   V                 │ │ Charge:   0.000543 As (0.5430 mAh)    │
+│ Temp:      31.4    °C                │ │ …                                     │
+╰──────────────────────────────────────╯ ╰───────────────────────────────────────╯
+╭─ Statistics [current / min / avg / max] ─────────────────────────────────────────╮
+│ Voltage     0.04362  0.04351  0.04357  0.04362  V                                │
+│ …                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────╯
+╭─ Voltage ──────────────────╮ ╭─ Current ──────────────────╮
+│  0.0436                    │ │  0.0001                    │
+│ ▂▂▃▂▂▃▂▁▂▃▂▂▃▂▂▁▂▃▂▂▃▂▂▁ │ │ ▁▂▁▁▂▁▁▁▂▁▁▂▁▁▁▂▁▁▂▁▁▁▂▁ │
+│  0.0435                    │ │  0.0000                    │
+╰────────────────────────────╯ ╰────────────────────────────╯
+ Ctrl+C quit  │  Data: 22:17:40.123  │  Samples: 8374  │  CRC Errors: 0
 ```
 
-| Column        | Description                               |
-|---------------|-------------------------------------------|
-| timestamp     | Unix epoch seconds (ms resolution)        |
-| sample_i      | Sample index within packet (0–3)          |
-| voltage_V     | Bus voltage in volts                      |
-| current_A     | Bus current in amps                       |
-| dp_V          | USB D+ line voltage                       |
-| dn_V          | USB D- line voltage                       |
-| temp_C        | Device temperature (EMA-smoothed), °C     |
-| power_W       | Instantaneous power = V × I              |
-| energy_Ws     | Cumulative energy in watt-seconds         |
-| capacity_As   | Cumulative charge in amp-seconds          |
+---
 
 ## Prerequisites
 
-### Go toolchain
+- **Go 1.21+** — https://go.dev/dl/
+- **Windows only** (uses `SetupAPI` + `HID.dll` directly via `golang.org/x/sys/windows`; no CGo)
 
-Go 1.21 or later — https://go.dev/dl/
-
-### C compiler (required for CGo / go-hid)
-
-`github.com/sstallion/go-hid` wraps the C `hidapi` library via CGo.
-
-**Windows:** Install [MSYS2](https://www.msys2.org/) then run:
-
-```
-pacman -S mingw-w64-ucrt-x86_64-gcc
-```
-
-Add `C:\msys64\ucrt64\bin` to your `PATH` and set `CC=gcc` before building.
-
-**Linux:**
-
-```
-sudo apt install libhidapi-dev   # Debian/Ubuntu
-sudo dnf install hidapi-devel    # Fedora
-```
-
-**macOS:**
-
-```
-brew install hidapi
-```
-
-### Linux udev rule (Linux only)
-
-Allow non-root access to the device:
-
-```
-echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0483", MODE="0666"' \
-    | sudo tee /etc/udev/rules.d/99-fnirsi.rules
-echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e3c", MODE="0666"' \
-    | sudo tee -a /etc/udev/rules.d/99-fnirsi.rules
-sudo udevadm control --reload-rules && sudo udevadm trigger
-```
+---
 
 ## Build
 
-```sh
+```powershell
+git clone https://github.com/YOUR_USERNAME/fnirsi-go
 cd fnirsi-go
-go mod tidy          # downloads go-hid and generates go.sum
-go build -o fnirsi-logger .
+go build -o fnirsi-logger.exe .
 ```
 
-On Windows with MSYS2 MinGW shell:
+That's it — no C compiler, no `pacman`, no `apt`.
 
-```sh
-CGO_ENABLED=1 CC=gcc go build -o fnirsi-logger.exe .
-```
+---
 
 ## Usage
 
 ```
-fnirsi-logger [options]
+fnirsi-logger.exe [options]
 
 Options:
-  -crc         verify CRC on every incoming packet (default true)
-  -alpha       temperature EMA smoothing factor 0..1 (default 0.9)
-  -csv         output CSV instead of space-separated text
-  -no-header   suppress the column header line
-  -verbose     log device info and errors to stderr
+  -tui          full-screen live dashboard (default true)
+  -csv          stream CSV to stdout — disables TUI
+  -no-header    suppress header row in logger mode
+  -verbose      log device info to stderr (logger mode)
+  -crc          verify CRC on every packet (default true)
+  -alpha        temperature EMA smoothing 0..1 (default 0.9)
+  -refresh      TUI redraw interval (default 50ms)
 ```
 
-### Examples
+### TUI dashboard (default)
 
-Stream to terminal:
-```
-./fnirsi-logger -verbose
-```
-
-Capture to CSV file:
-```
-./fnirsi-logger -csv > session.csv
+```powershell
+.\fnirsi-logger.exe
 ```
 
-Pipe to gnuplot for live voltage plot:
-```
-./fnirsi-logger -no-header | awk '{print $1, $3}' | gnuplot -persist -e "plot '-' with lines"
+Press **Ctrl+C** to exit cleanly (restores the terminal).
+
+### CSV logger
+
+```powershell
+.\fnirsi-logger.exe -csv > session.csv
 ```
 
-Press **Ctrl+C** to stop. With `-verbose`, session energy and capacity totals are
-printed to stderr on exit.
+### Space-separated text stream
+
+```powershell
+.\fnirsi-logger.exe -tui=false -verbose
+```
+
+### Output columns (logger mode)
+
+| Column | Description |
+|---|---|
+| `timestamp` | Unix epoch seconds (ms resolution) |
+| `sample_i` | Sample index within packet (0–3) |
+| `voltage_V` | Bus voltage, V |
+| `current_A` | Bus current, A |
+| `dp_V` | USB D+ line voltage, V |
+| `dn_V` | USB D- line voltage, V |
+| `temp_C` | Device temperature (EMA-smoothed), °C |
+| `power_W` | Instantaneous power = V × I, W |
+| `energy_Ws` | Cumulative energy, Ws |
+| `capacity_As` | Cumulative charge, As |
+
+---
 
 ## Protocol notes
 
-Handshake (sent once at startup, 64-byte packets each):
+All packets are 64 bytes. The tool communicates via raw USB HID using the Windows
+`SetupAPI` + `HID.dll` without any third-party library.
+
+**Handshake** (sent once at startup):
 
 ```
-AA 81 00*61 8E
-AA 82 00*61 96
-AA 83 00*61 9E   (FNB58/FNB48S send AA 82 again instead)
+AA 81 00×61 8E
+AA 82 00×61 96
+AA 83 00×61 9E   ← FNB58/FNB48S send AA 82 again here
 ```
 
-Refresh trigger (resent every ~3 ms to keep the data stream alive):
+**Refresh trigger** (every ~3 ms for FNB48/C1, every ~1 s for FNB58/FNB48S):
 
 ```
-AA 83 00*61 9E
+AA 83 00×61 9E
 ```
 
-Incoming data packet structure:
+**Incoming data packet** (`0xAA 0x04 ...`):
 
 ```
 Offset  Len  Description
 0       1    0xAA vendor marker
 1       1    0x04 packet type (data)
 2       60   4 × 15-byte samples (little-endian):
-               [0-3]   voltage  = uint32 / 100000 V
-               [4-7]   current  = uint32 / 100000 A
-               [8-9]   D+ volt  = uint16 / 1000 V
-               [10-11] D- volt  = uint16 / 1000 V
+               [0-3]   voltage  = uint32 / 100000  V
+               [4-7]   current  = uint32 / 100000  A
+               [8-9]   D+       = uint16 / 1000    V
+               [10-11] D-       = uint16 / 1000    V
                [12]    unknown  (PD protocol flags?)
-               [13-14] temp     = uint16 / 10 °C
+               [13-14] temp     = uint16 / 10      °C
 62      1    semi-constant (purpose unknown)
 63      1    CRC-8 (poly=0x39, init=0x42, covers bytes [1..62])
 ```
+
+Protocol reverse-engineered from `UsbMeter.exe` (Qt, v0.0.7) and cross-referenced
+with community Python implementations.
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE)
